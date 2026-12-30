@@ -1,8 +1,8 @@
-// Prepara los datos de plantas.js: rutas de imágenes locales y costos de sol.
-// Cargar después de plantas.js y antes de animationJS.js.
+// IMAGE PROXY - reemplaza URLs de Firebase con rutas locales
+// Agregar este script ANTES de animationJS.js en index.html
 
 (function() {
-    // Mapeo completo: URL vieja de Firebase -> ruta local
+    // Mapeo completo: firebase path -> local path
     const IMAGE_MAP = {
         // === PLANTAS - Image (thumbnail en dropdown) ===
         'PvZ1%20Image%2FPeashooter1.webp': 'Image/Plants/peashooter1.webp',
@@ -167,47 +167,43 @@
         return firebaseUrl; // fallback: devuelve original si no está mapeado
     }
 
-    // Costos de sol oficiales de PvZ1. Tienen prioridad sobre lo que diga plantas.js.
-    // El Imitater no está porque su costo depende de la planta que copia.
-    const SUN_COSTS = {
-        peashooter: 100, sunflower: 50, cherrybomb: 150, wallnut: 50,
-        potatomine: 25, snowpea: 175, chomper: 150, repeater: 200,
-        puffshroom: 0, sunshroom: 25, fumeshroom: 75, gravebuster: 75,
-        hypnoshroom: 75, scaredyshroom: 25, iceshroom: 75, doomshroom: 125,
-        lilypad: 25, squash: 50, threepeater: 325, tanglekelp: 25,
-        jalapeno: 125, spikeweed: 100, torchwood: 175, tallnut: 125,
-        seashroom: 0, plantern: 25, cactus: 125, blover: 100,
-        splitpea: 125, starfruit: 125, pumpkin: 125, magnetshroom: 100,
-        cabbagepult: 100, flowerpot: 25, kernelpult: 100, coffeebean: 75,
-        garlic: 50, umbrellaleaf: 100, marigold: 50, melonpult: 300,
-        gatlingpea: 250, twinsunflower: 150, gloomshroom: 150, cattail: 225,
-        wintermelon: 200, goldmagnet: 50, spikerock: 125, cobcannon: 500,
+    // Interceptar Firebase snapshot para reemplazar URLs en los datos
+    const _on = firebase.database.Reference.prototype.on;
+    firebase.database.Reference.prototype.on = function(event, callback, ...rest) {
+        const wrappedCallback = function(snapshot) {
+            const originalVal = snapshot.val.bind(snapshot);
+            snapshot.val = function() {
+                const data = originalVal();
+                if (data && typeof data === 'object') {
+                    const patched = Object.assign({}, data);
+                    if (patched.Image) patched.Image = localUrl(patched.Image);
+                    if (patched.Won)   patched.Won   = localUrl(patched.Won);
+                    if (patched.Wrong) patched.Wrong = localUrl(patched.Wrong);
+                    return patched;
+                }
+                return data;
+            };
+            callback(snapshot);
+        };
+        return _on.call(this, event, wrappedCallback, ...rest);
     };
 
-    function fixPlantData(data) {
-        const patched = Object.assign({}, data);
-
-        // Un espacio de más en la base no se ve, pero hace fallar la comparación
-        for (const field of Object.keys(patched)) {
-            if (typeof patched[field] === 'string') patched[field] = patched[field].trim();
-        }
-
-        if (patched.Image) patched.Image = localUrl(patched.Image);
-        if (patched.Won)   patched.Won   = localUrl(patched.Won);
-        if (patched.Wrong) patched.Wrong = localUrl(patched.Wrong);
-
-        // La planta se identifica por el nombre de su imagen: "umbrella leaf1.webp" -> "umbrellaleaf"
-        const file = String(patched.Image).split('/').pop().replace(/1\.webp$/, '');
-        const key = file.toLowerCase().replace(/[^a-z]/g, '');
-        if (key in SUN_COSTS) {
-            if (String(data.Sun) !== String(SUN_COSTS[key])) {
-                console.warn(`Costo corregido en ${key}: plantas.js=${JSON.stringify(data.Sun)}, correcto=${SUN_COSTS[key]}`);
-            }
-            patched.Sun = SUN_COSTS[key];
-        }
-
-        return patched;
-    }
-
-    for (const id in PLANTAS) PLANTAS[id] = fixPlantData(PLANTAS[id]);
+    const _once = firebase.database.Reference.prototype.once;
+    firebase.database.Reference.prototype.once = function(event, ...rest) {
+        return _once.call(this, event, ...rest).then(snapshot => {
+            const originalVal = snapshot.val.bind(snapshot);
+            snapshot.val = function() {
+                const data = originalVal();
+                if (data && typeof data === 'object') {
+                    const patched = Object.assign({}, data);
+                    if (patched.Image) patched.Image = localUrl(patched.Image);
+                    if (patched.Won)   patched.Won   = localUrl(patched.Won);
+                    if (patched.Wrong) patched.Wrong = localUrl(patched.Wrong);
+                    return patched;
+                }
+                return data;
+            };
+            return snapshot;
+        });
+    };
 })();
